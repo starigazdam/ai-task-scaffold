@@ -701,6 +701,12 @@ function Test-TaskGitPartialClone {
     foreach ($record in @($promisors.Output -split "`0")) {
         $separator = $record.IndexOf("`n")
         $key = if ($separator -lt 0) { $record } else { $record.Substring(0, $separator) }
+        # A later blank value can hide extensions.partialClone from --get, so
+        # any nonempty entry in the full list marks a partial clone.
+        if ($key -ceq 'extensions.partialclone') {
+            if ($separator -ge 0 -and -not [string]::IsNullOrWhiteSpace($record.Substring($separator + 1))) { return $true }
+            continue
+        }
         if (-not ($key.StartsWith('remote.', [StringComparison]::Ordinal) -and $key.EndsWith('.promisor', [StringComparison]::Ordinal))) { continue }
         if ($separator -lt 0) { return $true }
         if (-not (Test-TaskGitBoolPlainFalse -Value $record.Substring($separator + 1))) { return $true }

@@ -780,6 +780,26 @@ Describe 'dotnet task plan ref resolution and Git capability' {
         $run.StdErr | Should -Match 'partial clone'
     }
 
+    It 'fails closed when a blank override hides extensions.partialClone and Git ignores --no-lazy-fetch' -Skip:(-not $IsLinux) {
+        $repositoryPath = New-TestRepository -Name 'cli-hidden-extension'
+        & git -C $repositoryPath config core.repositoryformatversion 1
+        & git -C $repositoryPath config extensions.partialClone origin
+        # A blank worktree-local value is read last and hides the shared one.
+        & git -C $repositoryPath config extensions.worktreeConfig true
+        & git -C $repositoryPath config --worktree extensions.partialClone ''
+        $shimDir = New-OldGitShimDirectory -Path (Join-Path $TestDrive 'cli-shim-hidden-extension')
+        $request = New-TaskPlanRequest -Repositories @([pscustomobject]@{ Name = 'api'; Path = $repositoryPath })
+        $requestPath = Write-TaskPlanRequest -Path (Join-Path $TestDrive 'cli-hidden-extension.json') -Request $request
+        $savedPath = $env:PATH
+        $env:PATH = "$($shimDir):$savedPath"
+        try { $run = Invoke-TaskPlanCli -RequestPath $requestPath -TasksRoot (Join-Path $TestDrive 'cli-tasks-hidden-extension') }
+        finally {
+            $env:PATH = $savedPath
+        }
+        $run.ExitCode | Should -Be 1
+        $run.StdErr | Should -Match 'partial clone'
+    }
+
     It 'still plans a full clone when Git ignores --no-lazy-fetch' -Skip:(-not $IsLinux) {
         $repositoryPath = New-TestRepository -Name 'cli-full-old'
         $shimDir = New-OldGitShimDirectory -Path (Join-Path $TestDrive 'cli-shim-full')

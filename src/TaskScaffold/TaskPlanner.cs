@@ -1141,6 +1141,19 @@ public static class TaskPlanner
                 {
                     var separator = record.IndexOf('\n');
                     var key = separator < 0 ? record : record[..separator];
+                    // A later blank value can hide extensions.partialClone from
+                    // --get, so any nonempty entry in the full list counts.
+                    if (key == "extensions.partialclone")
+                    {
+                        if (separator >= 0 && !string.IsNullOrWhiteSpace(record[(separator + 1)..]))
+                        {
+                            partial = true;
+                            break;
+                        }
+
+                        continue;
+                    }
+
                     if (!key.StartsWith("remote.", StringComparison.Ordinal) || !key.EndsWith(".promisor", StringComparison.Ordinal))
                     {
                         continue;

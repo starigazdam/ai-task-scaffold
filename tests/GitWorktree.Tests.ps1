@@ -2265,6 +2265,29 @@ Describe 'No-lazy-fetch capability' {
         finally { $env:PATH = $savedPath; Remove-Item Env:GIT_CONFIG -ErrorAction SilentlyContinue }
     }
 
+    It 'fails closed when a blank override hides extensions.partialClone and Git ignores --no-lazy-fetch' -Skip:(-not $IsLinux) {
+        $repositoryPath = Join-Path $TestDrive 'capability-hidden-extension'
+        New-CapabilitySourceRepository -Path $repositoryPath
+        & git -C $repositoryPath config core.repositoryformatversion 1
+        & git -C $repositoryPath config extensions.partialClone origin
+        # A blank worktree-local value is read last and hides the shared one.
+        & git -C $repositoryPath config extensions.worktreeConfig true
+        & git -C $repositoryPath config --worktree extensions.partialClone ''
+        $shimDir = Join-Path $TestDrive 'capability-shim-hidden-extension'
+        New-OldGitShim -Directory $shimDir | Out-Null
+        $repository = [pscustomobject]@{ Name = 'api'; Path = $repositoryPath; BaseBranch = 'main'; Branch = 'feature/FEATURE-123' }
+        $savedPath = $env:PATH
+        $env:PATH = "$($shimDir):$savedPath"
+        try {
+            ([string](& git -C $repositoryPath config --get extensions.partialClone)).Trim() | Should -Be '' -Because 'the override must hide the value from --get'
+            { New-TaskWorktreePlan -Repository $repository -TaskKey 'FEATURE-123' -TasksRoot (Join-Path $TestDrive 'capability-hidden-extension-tasks') } |
+                Should -Throw '*partial clone*--no-lazy-fetch*'
+        }
+        finally {
+            $env:PATH = $savedPath
+        }
+    }
+
     It 'still plans a full clone when Git ignores --no-lazy-fetch' -Skip:(-not $IsLinux) {
         $repositoryPath = Join-Path $TestDrive 'capability-full-old'
         New-CapabilitySourceRepository -Path $repositoryPath
