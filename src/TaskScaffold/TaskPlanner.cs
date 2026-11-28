@@ -1141,7 +1141,7 @@ public static class TaskPlanner
                         continue;
                     }
 
-                    if (separator < 0 || IsGitBoolTrue(record[(separator + 1)..]))
+                    if (separator < 0 || !IsGitBoolPlainFalse(record[(separator + 1)..]))
                     {
                         partial = true;
                         break;
@@ -1153,11 +1153,13 @@ public static class TaskPlanner
         return partial;
     }
 
-    private static bool IsGitBoolTrue(string value)
+    private static bool IsGitBoolPlainFalse(string value)
     {
-        // Git's boolean true spellings, case-insensitive, and any nonzero integer.
+        // Fail closed: Git also reads integers with a unit or a hex prefix
+        // (1k, 0x1) as booleans. Only the plain false spellings count as
+        // false, so an unusual zero such as 0x0 is treated as a promisor.
         var text = value.Trim().ToLowerInvariant();
-        return text is "true" or "yes" or "on" || (long.TryParse(text, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var number) && number != 0);
+        return text is "" or "false" or "no" or "off" or "0";
     }
 
     private static (int ExitCode, string StdOut, string StdErr) RunGitProcess(string? repositoryPath, bool guardNoLazyFetch, params string[] arguments)

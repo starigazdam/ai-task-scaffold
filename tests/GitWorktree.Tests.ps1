@@ -2210,6 +2210,26 @@ Describe 'No-lazy-fetch capability' {
         finally { $env:PATH = $savedPath; $env:LC_ALL = $savedLocale }
     }
 
+    It 'fails closed on a promisor value that Git reads as true in another spelling when Git ignores --no-lazy-fetch' -Skip:(-not $IsLinux) {
+        foreach ($value in @('0x1', '1k', 'TRUE')) {
+            $repositoryPath = Join-Path $TestDrive "capability-promisor-$value"
+            New-CapabilitySourceRepository -Path $repositoryPath
+            & git -C $repositoryPath remote add origin "file://$repositoryPath"
+            & git -C $repositoryPath config remote.origin.promisor $value
+            (& git -C $repositoryPath config --type=bool --get remote.origin.promisor) | Should -Be 'true' -Because "Git reads '$value' as true"
+            $shimDir = Join-Path $TestDrive "capability-shim-promisor-$value"
+            New-OldGitShim -Directory $shimDir | Out-Null
+            $repository = [pscustomobject]@{ Name = 'api'; Path = $repositoryPath; BaseBranch = 'main'; Branch = 'feature/FEATURE-123' }
+            $savedPath = $env:PATH
+            $env:PATH = "$($shimDir):$savedPath"
+            try {
+                { New-TaskWorktreePlan -Repository $repository -TaskKey 'FEATURE-123' -TasksRoot (Join-Path $TestDrive "capability-promisor-$value-tasks") } |
+                    Should -Throw '*partial clone*--no-lazy-fetch*'
+            }
+            finally { $env:PATH = $savedPath }
+        }
+    }
+
     It 'still plans a full clone when Git ignores --no-lazy-fetch' -Skip:(-not $IsLinux) {
         $repositoryPath = Join-Path $TestDrive 'capability-full-old'
         New-CapabilitySourceRepository -Path $repositoryPath

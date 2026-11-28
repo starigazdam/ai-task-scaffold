@@ -698,19 +698,19 @@ function Test-TaskGitPartialClone {
         $key = if ($separator -lt 0) { $record } else { $record.Substring(0, $separator) }
         if (-not ($key.StartsWith('remote.', [StringComparison]::Ordinal) -and $key.EndsWith('.promisor', [StringComparison]::Ordinal))) { continue }
         if ($separator -lt 0) { return $true }
-        if (Test-TaskGitBoolTrue -Value $record.Substring($separator + 1)) { return $true }
+        if (-not (Test-TaskGitBoolPlainFalse -Value $record.Substring($separator + 1))) { return $true }
     }
     return $false
 }
 
-function Test-TaskGitBoolTrue {
+function Test-TaskGitBoolPlainFalse {
     param([string]$Value)
 
-    # Git's boolean true spellings, case-insensitive, and any nonzero integer.
+    # Fail closed: Git also reads integers with a unit or a hex prefix (1k,
+    # 0x1) as booleans. Only the plain false spellings count as false, so an
+    # unusual zero such as 0x0 is treated as a promisor and blocks old Git.
     $text = $Value.Trim().ToLowerInvariant()
-    if ($text -in @('true', 'yes', 'on')) { return $true }
-    $number = 0L
-    return [long]::TryParse($text, [ref]$number) -and $number -ne 0
+    return $text -in @('', 'false', 'no', 'off', '0')
 }
 
 function Assert-TaskNoLazyFetchAllowed {

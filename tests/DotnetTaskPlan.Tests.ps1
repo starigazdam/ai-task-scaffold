@@ -745,6 +745,23 @@ Describe 'dotnet task plan ref resolution and Git capability' {
         $run.StdErr | Should -Match 'partial clone'
     }
 
+    It 'fails closed on a promisor value that Git reads as true in another spelling when Git ignores --no-lazy-fetch' -Skip:(-not $IsLinux) {
+        foreach ($value in @('0x1', '1k')) {
+            $repositoryPath = New-TestRepository -Name "cli-promisor-$value"
+            & git -C $repositoryPath remote add origin "file://$repositoryPath"
+            & git -C $repositoryPath config remote.origin.promisor $value
+            $shimDir = New-OldGitShimDirectory -Path (Join-Path $TestDrive "cli-shim-promisor-$value")
+            $request = New-TaskPlanRequest -Repositories @([pscustomobject]@{ Name = 'api'; Path = $repositoryPath })
+            $requestPath = Write-TaskPlanRequest -Path (Join-Path $TestDrive "cli-promisor-$value.json") -Request $request
+            $savedPath = $env:PATH
+            $env:PATH = "$($shimDir):$savedPath"
+            try { $run = Invoke-TaskPlanCli -RequestPath $requestPath -TasksRoot (Join-Path $TestDrive "cli-tasks-promisor-$value") }
+            finally { $env:PATH = $savedPath }
+            $run.ExitCode | Should -Be 1 -Because "promisor value '$value'"
+            $run.StdErr | Should -Match 'partial clone'
+        }
+    }
+
     It 'still plans a full clone when Git ignores --no-lazy-fetch' -Skip:(-not $IsLinux) {
         $repositoryPath = New-TestRepository -Name 'cli-full-old'
         $shimDir = New-OldGitShimDirectory -Path (Join-Path $TestDrive 'cli-shim-full')
