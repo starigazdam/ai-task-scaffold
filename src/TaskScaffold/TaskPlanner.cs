@@ -1130,7 +1130,12 @@ public static class TaskPlanner
             // key. Each record is "key<LF>value<NUL>"; a key without a value is
             // true.
             var promisors = RunGitProcess(repositoryPath, false, "config", "--null", "--list");
-            if (promisors.ExitCode == 0)
+            if (promisors.ExitCode != 0)
+            {
+                // Fail closed: an unreadable configuration cannot prove a full clone.
+                partial = true;
+            }
+            else
             {
                 foreach (var record in promisors.StdOut.Split('\0', StringSplitOptions.RemoveEmptyEntries))
                 {
@@ -1178,6 +1183,11 @@ public static class TaskPlanner
             RedirectStandardError = true,
             StandardOutputEncoding = stdoutEncoding,
         };
+
+        // GIT_CONFIG redirects every `git config` read to another file, while
+        // other commands keep the repository config. Planner config reads must
+        // see the repository's own configuration.
+        startInfo.Environment.Remove("GIT_CONFIG");
         if (repositoryPath is not null)
         {
             startInfo.ArgumentList.Add("-C");

@@ -896,6 +896,20 @@ Describe 'Worktree reuse verification and repair' {
         [string](& git -C $fixture.Path config --get "branch.$($fixture.Branch).rebase") | Should -Be $nativeRebase
     }
 
+    It 'writes the upstream into the repository config when GIT_CONFIG names another file' {
+        $fixture = New-TrackingRepository -Path (Join-Path $TestDrive 'git-config-upstream') -RemotePath (Join-Path $TestDrive 'git-config-upstream.git')
+        $repository = [pscustomobject]@{ Name = 'api'; Path = $fixture.Path; BaseBranch = 'main'; Branch = $fixture.Branch }
+        $plan = New-TaskWorktreePlan -Repository $repository -TaskKey 'FEATURE-123' -TasksRoot (Join-Path $TestDrive 'git-config-upstream-tasks')
+        $plan.Action | Should -Be 'create-remote'
+        $alternate = Join-Path $TestDrive 'git-config-upstream-alt.cfg'
+        Set-Content -LiteralPath $alternate -Value ''
+        $env:GIT_CONFIG = $alternate
+        try { { Invoke-TaskWorktreePlan -Repository $repository -Plan $plan } | Should -Not -Throw }
+        finally { Remove-Item Env:GIT_CONFIG -ErrorAction SilentlyContinue }
+        (& git -C $plan.Destination for-each-ref --format='%(upstream)' "refs/heads/$($fixture.Branch)").Trim() | Should -Be "refs/remotes/origin/$($fixture.Branch)"
+        (Get-Content -LiteralPath $alternate -Raw) | Should -Not -Match 'merge' -Because 'the alternate file must stay untouched'
+    }
+
     It 'sets the planned upstream when a tag is spelled like the remote ref' {
         $fixture = New-TrackingRepository -Path (Join-Path $TestDrive 'tag-lookalike-upstream') -RemotePath (Join-Path $TestDrive 'tag-lookalike-upstream.git')
         $tasksRoot = Join-Path $TestDrive 'tag-lookalike-upstream-tasks'
@@ -2228,6 +2242,27 @@ Describe 'No-lazy-fetch capability' {
             }
             finally { $env:PATH = $savedPath }
         }
+    }
+
+    It 'fails closed on a promisor remote when GIT_CONFIG names another file and Git ignores --no-lazy-fetch' -Skip:(-not $IsLinux) {
+        $repositoryPath = Join-Path $TestDrive 'capability-git-config'
+        New-CapabilitySourceRepository -Path $repositoryPath
+        & git -C $repositoryPath remote add origin "file://$repositoryPath"
+        & git -C $repositoryPath config remote.origin.promisor true
+        $alternate = Join-Path $TestDrive 'capability-git-config-empty.cfg'
+        Set-Content -LiteralPath $alternate -Value ''
+        $shimDir = Join-Path $TestDrive 'capability-shim-git-config'
+        New-OldGitShim -Directory $shimDir | Out-Null
+        $repository = [pscustomobject]@{ Name = 'api'; Path = $repositoryPath; BaseBranch = 'main'; Branch = 'feature/FEATURE-123' }
+        $savedPath = $env:PATH
+        $env:PATH = "$($shimDir):$savedPath"
+        $env:GIT_CONFIG = $alternate
+        try {
+            (& git -C $repositoryPath config --get remote.origin.promisor) | Should -BeNullOrEmpty -Because 'GIT_CONFIG must hide the key from a plain git config call'
+            { New-TaskWorktreePlan -Repository $repository -TaskKey 'FEATURE-123' -TasksRoot (Join-Path $TestDrive 'capability-git-config-tasks') } |
+                Should -Throw '*partial clone*--no-lazy-fetch*'
+        }
+        finally { $env:PATH = $savedPath; Remove-Item Env:GIT_CONFIG -ErrorAction SilentlyContinue }
     }
 
     It 'still plans a full clone when Git ignores --no-lazy-fetch' -Skip:(-not $IsLinux) {

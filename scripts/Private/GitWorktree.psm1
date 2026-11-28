@@ -633,6 +633,10 @@ function New-TaskGitStartInfo {
     $startInfo.ArgumentList.Add('-C')
     $startInfo.ArgumentList.Add($resolvedPath)
     foreach ($argument in $Arguments) { $startInfo.ArgumentList.Add($argument) }
+    # GIT_CONFIG redirects every `git config` read and write to another file,
+    # while other commands keep the repository config. Every scaffold config
+    # call must see and change the repository's own configuration.
+    [void]$startInfo.Environment.Remove('GIT_CONFIG')
     if ($NoLazyFetch) {
         # Scoped to this child only: the calling process environment never changes,
         # and an actual checkout keeps its normal lazy-fetch behavior.
@@ -692,7 +696,8 @@ function Test-TaskGitPartialClone {
     # remote name byte that is not valid in the locale hides the key from it.
     # Each record is "key<LF>value<NUL>"; a key without a value is true.
     $promisors = Invoke-TaskWorktreeGitCommand -RepositoryPath $RepositoryPath -Arguments @('config', '--null', '--list')
-    if ($promisors.ExitCode -ne 0) { return $false }
+    # Fail closed: an unreadable configuration cannot prove a full clone.
+    if ($promisors.ExitCode -ne 0) { return $true }
     foreach ($record in @($promisors.Output -split "`0")) {
         $separator = $record.IndexOf("`n")
         $key = if ($separator -lt 0) { $record } else { $record.Substring(0, $separator) }
